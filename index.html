@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Шахматы со Stockfish</title>
+<style>
+  :root{
+    --light:#eeeed2;
+    --dark:#769656;
+    --from:#f4e04d;      /* жёлтый — какую фигуру двигать */
+    --to:#49d14b;        /* зелёный — куда ходить */
+    --sel:#6fb7ff;
+    --bg:#1f1f24;
+    --panel:#2a2a31;
+    --text:#e8e8ea;
+    --muted:#9a9aa3;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0;font-family:system-ui,Segoe UI,Roboto,sans-serif;
+    background:var(--bg);color:var(--text);
+    display:flex;flex-wrap:wrap;gap:24px;justify-content:center;
+    padding:24px;min-height:100vh;align-items:flex-start;
+  }
+  h1{font-size:20px;margin:0 0 4px}
+  .wrap{display:flex;flex-direction:column;align-items:center;gap:10px}
+  #board{
+    width:min(88vw,560px);height:min(88vw,560px);
+    display:grid;grid-template-columns:repeat(8,1fr);grid-template-rows:repeat(8,1fr);
+    border:4px solid #3a3a42;border-radius:6px;overflow:hidden;
+    box-shadow:0 10px 30px rgba(0,0,0,.4);user-select:none;
+  }
+  .sq{
+    position:relative;display:flex;align-items:center;justify-content:center;
+    font-size:min(10vw,62px);line-height:1;cursor:pointer;
+  }
+  .sq.light{background:var(--light)}
+  .sq.dark{background:var(--dark)}
+  .sq.from::after,.sq.to::after,.sq.sel::after{
+    content:"";position:absolute;inset:0;opacity:.6;pointer-events:none;
+  }
+  .sq.from::after{background:var(--from)}
+  .sq.to::after{background:var(--to)}
+  .sq.sel::after{background:var(--sel);opacity:.45}
+  .piece{position:relative;z-index:2;filter:drop-shadow(0 1px 1px rgba(0,0,0,.35))}
+  .piece.w{color:#fff}
+  .piece.b{color:#111}
+  .coord{position:absolute;font-size:10px;z-index:2;color:#0005;font-weight:700}
+  .coord.file{bottom:1px;right:3px}
+  .coord.rank{top:1px;left:3px}
+  .dot{position:absolute;z-index:3;width:28%;height:28%;border-radius:50%;
+       background:#0003;pointer-events:none}
+  .sq.cap .dot{width:84%;height:84%;background:transparent;border:5px solid #0003;border-radius:50%}
+
+  .panel{
+    background:var(--panel);border-radius:10px;padding:18px;width:min(92vw,320px);
+    display:flex;flex-direction:column;gap:14px;
+  }
+  .row{display:flex;gap:8px;flex-wrap:wrap}
+  button{
+    background:#3a7bd5;color:#fff;border:0;border-radius:8px;padding:10px 14px;
+    font-size:14px;cursor:pointer;flex:1;min-width:120px;transition:.15s;
+  }
+  button:hover{filter:brightness(1.1)}
+  button.sec{background:#45454f}
+  button:disabled{opacity:.5;cursor:not-allowed}
+  label{font-size:13px;color:var(--muted);display:block;margin-bottom:4px}
+  select,input{
+    width:100%;padding:8px;border-radius:7px;border:1px solid #444;
+    background:#1c1c22;color:var(--text);font-size:14px;
+  }
+  .hint{
+    background:#1c1c22;border-radius:8px;padding:12px;font-size:14px;min-height:46px;
+    line-height:1.5;
+  }
+  .hint b.y{color:var(--from)}
+  .hint b.g{color:var(--to)}
+  .status{font-size:13px;color:var(--muted);min-height:18px}
+  .legend{font-size:12px;color:var(--muted);display:flex;gap:16px;flex-wrap:wrap}
+  .legend span{display:flex;align-items:center;gap:6px}
+  .chip{width:14px;height:14px;border-radius:3px;display:inline-block}
+  .eng{font-size:12px;color:var(--muted)}
+  textarea{width:100%;height:54px;background:#1c1c22;color:var(--text);
+    border:1px solid #444;border-radius:7px;padding:8px;font-family:monospace;font-size:12px}
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>♟ Шахматы со Stockfish</h1>
+    <div id="board"></div>
+    <div class="legend">
+      <span><i class="chip" style="background:var(--from)"></i> какую фигуру двигать</span>
+      <span><i class="chip" style="background:var(--to)"></i> куда ходить</span>
+    </div>
+    <div class="status" id="status">Загружаю движок…</div>
+  </div>
+
+  <div class="panel">
+    <div>
+      <label>Ты играешь за</label>
+      <select id="side">
+        <option value="w">Белых</option>
+        <option value="b">Чёрных</option>
+      </select>
+    </div>
+    <div>
+      <label>Сила бота (Skill 0–20)</label>
+      <input id="skill" type="range" min="0" max="20" value="10">
+      <div class="eng" id="skillVal">Уровень: 10</div>
+    </div>
+    <div>
+      <label>Глубина анализа</label>
+      <input id="depth" type="range" min="4" max="20" value="12">
+      <div class="eng" id="depthVal">Глубина: 12</div>
+    </div>
+
+    <div class="row">
+      <button id="hint">💡 Подсказка (лучший ход)</button>
+    </div>
+    <div class="hint" id="hintBox">Нажми «Подсказка», чтобы Stockfish показал лучший ход за ту сторону, чей сейчас ход.</div>
+
+    <div class="row">
+      <button id="new" class="sec">Новая партия</button>
+      <button id="undo" class="sec">Отменить ход</button>
+    </div>
+
+    <div>
+      <label>FEN позиции (можно вставить свою и нажать «Загрузить»)</label>
+      <textarea id="fen"></textarea>
+      <div class="row" style="margin-top:8px">
+        <button id="loadFen" class="sec">Загрузить FEN</button>
+        <button id="copyFen" class="sec">Копировать</button>
+      </div>
+    </div>
+
+    <div class="eng" id="engStatus">движок: …</div>
+  </div>
+
+<!-- chess.js: правила ходов -->
+<script src="https://cdn.jsdelivr.net/npm/chess.js@0.10.3/chess.js"></script>
+<script>
+/* ============================================================
+   Шахматы + Stockfish. Один файл. Открывай в браузере.
+   Жёлтый = фигура, которую двигать. Зелёный = куда ходить.
+   ============================================================ */
+
+const GLYPH = {
+  wK:'♔',wQ:'♕',wR:'♖',wB:'♗',wN:'♘',wP:'♙',
+  bK:'♚',bQ:'♛',bR:'♜',bB:'♝',bN:'♞',bP:'♟'
+};
+
+const game = new Chess();
+const boardEl = document.getElementById('board');
+const statusEl = document.getElementById('status');
+const hintBox = document.getElementById('hintBox');
+const engStatus = document.getElementById('engStatus');
+
+let userSide = 'w';
+let selected = null;          // выбранная клетка (e2 и т.п.)
+let legalTargets = [];        // куда можно пойти из выбранной
+let hintFrom = null, hintTo = null;
+let engineReady = false;
+let thinking = false;
+
+/* ---------- отрисовка доски ---------- */
+function render(){
+  boardEl.innerHTML = '';
+  const flip = userSide === 'b';
+  const files = ['a','b','c','d','e','f','g','h'];
+  const ranks = [8,7,6,5,4,3,2,1];
+  const rr = flip ? [...ranks].reverse() : ranks;
+  const ff = flip ? [...files].reverse() : files;
+
+  rr.forEach((rank, ri) => {
+    ff.forEach((file, fi) => {
+      const sqName = file + rank;
+      const dark = (ri + fi) % 2 === 1;
+      const sq = document.createElement('div');
+      sq.className = 'sq ' + (dark ? 'dark' : 'light');
+      sq.dataset.sq = sqName;
+
+      if (sqName === hintFrom) sq.classList.add('from');
+      if (sqName === hintTo)   sq.classList.add('to');
+      if (sqName === selected) sq.classList.add('sel');
+
+      const piece = game.get(sqName);
+      if (piece){
+        const span = document.createElement('span');
+        span.className = 'piece ' + piece.color;
+        span.textContent = GLYPH[piece.color + piece.type.toUpperCase()];
+        sq.appendChild(span);
+      }
+
+      if (legalTargets.includes(sqName)){
+        if (piece) sq.classList.add('cap');
+        const dot = document.createElement('div');
+        dot.className = 'dot';
+        sq.appendChild(dot);
+      }
+
+      // координаты по краям
+      if ((flip ? fi === 7 : fi === 0)){
+        const c = document.createElement('span');
+        c.className = 'coord rank'; c.textContent = rank; sq.appendChild(c);
+      }
+      if ((flip ? ri === 0 : ri === 7)){
+        const c = document.createElement('span');
+        c.className = 'coord file'; c.textContent = file; sq.appendChild(c);
+      }
+
+      sq.addEventListener('click', () => onSquareClick(sqName));
+      boardEl.appendChild(sq);
+    });
+  });
+  document.getElementById('fen').value = game.fen();
+  updateStatus();
+}
+
+/* ---------- клик по клетке ---------- */
+function onSquareClick(sq){
+  if (thinking || game.game_over()) return;
+  if (game.turn() !== userSide) return; // не твой ход — не лезь
+
+  const piece = game.get(sq);
+
+  if (selected){
+    // попытка хода
+    if (legalTargets.includes(sq)){
+      makeMove({ from: selected, to: sq });
+      selected = null; legalTargets = [];
+      return;
+    }
+    // выбрал другую свою фигуру
+    if (piece && piece.color === userSide){
+      selectSquare(sq);
+      return;
+    }
+    selected = null; legalTargets = [];
+    render();
+    return;
+  }
+
+  if (piece && piece.color === userSide){
+    selectSquare(sq);
+  }
+}
+
+function selectSquare(sq){
+  selected = sq;
+  legalTargets = game.moves({ square: sq, verbose: true }).map(m => m.to);
+  render();
+}
+
+/* ---------- сделать ход ---------- */
+function makeMove(move){
+  // авто-превращение в ферзя
+  const m = game.move({ from: move.from, to: move.to, promotion: 'q' });
+  if (!m) return false;
+  hintFrom = hintTo = null;
+  render();
+  // ход бота
+  if (!game.game_over() && game.turn() !== userSide){
+    setTimeout(botMove, 250);
+  }
+  return true;
+}
+
+/* ============================================================
+   STOCKFISH
+   ============================================================ */
+let engine = null;
+const ENGINE_URLS = [
+  'https://cdnjs.cloudflare.com/ajax/libs/stockfish.js/10.0.2/stockfish.js',
+  'https://cdn.jsdelivr.net/npm/stockfish.js@10.0.2/stockfish.js'
+];
+
+async function loadEngine(){
+  for (const url of ENGINE_URLS){
+    try{
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(res.status);
+      const code = await res.text();
+      const blob = new Blob([code], { type: 'application/javascript' });
+      engine = new Worker(URL.createObjectURL(blob));
+      engine.onmessage = onEngineMessage;
+      engine.postMessage('uci');
+      engine.postMessage('isready');
+      return true;
+    }catch(e){
+      console.warn('не вышло с', url, e);
+    }
+  }
+  statusEl.textContent = '⚠ Не удалось загрузить Stockfish (проверь интернет).';
+  engStatus.textContent = 'движок: ошибка загрузки';
+  return false;
+}
+
+let resolveBest = null;     // колбэк на bestmove
+function onEngineMessage(e){
+  const line = typeof e.data === 'string' ? e.data : '';
+  if (line === 'readyok' || line.startsWith('uciok')){
+    if (!engineReady){
+      engineReady = true;
+      engStatus.textContent = 'движок: готов (Stockfish 10)';
+      updateStatus();
+    }
+  }
+  if (line.startsWith('bestmove')){
+    const mv = line.split(' ')[1];
+    if (resolveBest){ const r = resolveBest; resolveBest = null; r(mv); }
+  }
+}
+
+// получить лучший ход в текущей позиции
+function getBestMove(depth, skill){
+  return new Promise(resolve => {
+    resolveBest = resolve;
+    engine.postMessage('setoption name Skill Level value ' + skill);
+    engine.postMessage('position fen ' + game.fen());
+    engine.postMessage('go depth ' + depth);
+  });
+}
+
+async function botMove(){
+  if (!engineReady || game.game_over()) return;
+  thinking = true;
+  statusEl.textContent = 'Бот думает…';
+  const depth = +document.getElementById('depth').value;
+  const skill = +document.getElementById('skill').value;
+  const mv = await getBestMove(depth, skill);
+  thinking = false;
+  if (!mv || mv === '(none)') { updateStatus(); return; }
+  game.move({ from: mv.slice(0,2), to: mv.slice(2,4), promotion: (mv[4]||'q') });
+  render();
+}
+
+async function showHint(){
+  if (!engineReady || thinking || game.game_over()) return;
+  thinking = true;
+  hintBox.textContent = 'Stockfish считает…';
+  statusEl.textContent = 'Анализ…';
+  const depth = +document.getElementById('depth').value;
+  const mv = await getBestMove(depth, 20); // подсказка всегда максимально сильная
+  thinking = false;
+  if (!mv || mv === '(none)'){ hintBox.textContent = 'Ходов нет.'; updateStatus(); return; }
+  hintFrom = mv.slice(0,2);
+  hintTo   = mv.slice(2,4);
+  const p = game.get(hintFrom);
+  const names = {p:'пешкой',n:'конём',b:'слоном',r:'ладьёй',q:'ферзём',k:'королём'};
+  const pieceName = p ? names[p.type] : 'фигурой';
+  hintBox.innerHTML =
+    `Лучший ход: двигай <b class="y">${pieceName} с ${hintFrom}</b> → <b class="g">${hintTo}</b>.`;
+  render();
+}
+
+/* ---------- статус ---------- */
+function updateStatus(){
+  if (!engineReady){ statusEl.textContent = 'Загружаю движок…'; return; }
+  if (game.game_over()){
+    if (game.in_checkmate()) statusEl.textContent = 'Мат! ' + (game.turn()==='w'?'Чёрные':'Белые') + ' победили.';
+    else if (game.in_draw()) statusEl.textContent = 'Ничья.';
+    else statusEl.textContent = 'Партия окончена.';
+    return;
+  }
+  const turn = game.turn() === 'w' ? 'Белых' : 'Чёрных';
+  const yours = game.turn() === userSide ? ' (твой ход)' : ' (ход бота)';
+  statusEl.textContent = 'Ход ' + turn + yours + (game.in_check() ? ' — ШАХ!' : '');
+}
+
+/* ---------- кнопки ---------- */
+document.getElementById('hint').addEventListener('click', showHint);
+document.getElementById('new').addEventListener('click', () => {
+  game.reset(); selected=null; legalTargets=[]; hintFrom=hintTo=null; render();
+  if (game.turn() !== userSide) setTimeout(botMove, 300);
+});
+document.getElementById('undo').addEventListener('click', () => {
+  game.undo(); game.undo(); // отменяем свой ход и ответ бота
+  selected=null; legalTargets=[]; hintFrom=hintTo=null; render();
+});
+document.getElementById('side').addEventListener('change', e => {
+  userSide = e.target.value;
+  game.reset(); selected=null; legalTargets=[]; hintFrom=hintTo=null; render();
+  if (game.turn() !== userSide) setTimeout(botMove, 300);
+});
+document.getElementById('skill').addEventListener('input', e => {
+  document.getElementById('skillVal').textContent = 'Уровень: ' + e.target.value;
+});
+document.getElementById('depth').addEventListener('input', e => {
+  document.getElementById('depthVal').textContent = 'Глубина: ' + e.target.value;
+});
+document.getElementById('loadFen').addEventListener('click', () => {
+  const fen = document.getElementById('fen').value.trim();
+  if (game.load(fen)){ selected=null; legalTargets=[]; hintFrom=hintTo=null; render(); }
+  else statusEl.textContent = '⚠ Неверный FEN.';
+});
+document.getElementById('copyFen').addEventListener('click', () => {
+  navigator.clipboard.writeText(game.fen());
+  statusEl.textContent = 'FEN скопирован.';
+});
+
+/* ---------- старт ---------- */
+render();
+loadEngine();
+</script>
+</body>
+</html>
