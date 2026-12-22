@@ -8,8 +8,9 @@
 ## Windows (Python / exe)
 
 **Просто поиграть** — двойной клик по `play_chess.bat`.
-Он сам поставит `python-chess`, скачает `stockfish.exe` и запустит окно.
-(Нужен установленный Python 3 с галочкой «Add Python to PATH».)
+Библиотека `chess` уже лежит в репе (папка `chess/`), **ставить через pip ничего не надо**.
+Батник сам скачает `stockfish.exe` и запустит окно.
+(Нужен только установленный Python 3 с галочкой «Add Python to PATH».)
 
 **Собрать exe** — запусти `build_exe.bat`. Готовый файл будет в `dist\chess_stockfish.exe`.
 Рядом с exe должен лежать `stockfish.exe` (его качает `play_chess.bat`, либо бери с https://stockfishchess.org/download/).

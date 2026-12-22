@@ -1,11 +1,10 @@
 @echo off
 REM ============================================================
 REM  Запуск шахмат со Stockfish на Windows.
-REM  Двойной клик по этому файлу. Делает всё сам:
-REM   - создаёт venv
-REM   - ставит python-chess
-REM   - качает stockfish.exe (если его нет)
-REM   - запускает игру
+REM  Двойной клик по этому файлу.
+REM  Библиотека chess уже лежит в репе (папка chess\) —
+REM  ставить через pip НИЧЕГО не надо. Нужен только Python.
+REM  stockfish.exe скачается сам, если его нет.
 REM ============================================================
 chcp 65001 >nul
 cd /d "%~dp0"
@@ -18,21 +17,6 @@ if errorlevel 1 (
     echo     При установке ОБЯЗАТЕЛЬНО галочка "Add Python to PATH".
     pause
     exit /b 1
-)
-
-REM --- venv ---
-if not exist ".venv\Scripts\python.exe" (
-    echo [*] Создаю окружение...
-    python -m venv .venv
-)
-set PY=.venv\Scripts\python.exe
-
-REM --- python-chess ---
-"%PY%" -c "import chess" 2>nul
-if errorlevel 1 (
-    echo [*] Ставлю python-chess...
-    "%PY%" -m pip install --upgrade pip >nul
-    "%PY%" -m pip install chess
 )
 
 REM --- Stockfish ---
@@ -53,5 +37,5 @@ if not exist "stockfish.exe" (
 )
 
 echo [*] Поехали!
-"%PY%" chess_stockfish.py
+python chess_stockfish.py
 if errorlevel 1 pause

@@ -16,15 +16,12 @@ if errorlevel 1 (
     exit /b 1
 )
 
-if not exist ".venv\Scripts\python.exe" python -m venv .venv
-set PY=.venv\Scripts\python.exe
+echo [*] Ставлю PyInstaller (нужен только для сборки exe)...
+python -m pip install --upgrade pip >nul
+python -m pip install pyinstaller
 
-echo [*] Ставлю зависимости и PyInstaller...
-"%PY%" -m pip install --upgrade pip >nul
-"%PY%" -m pip install chess pyinstaller
-
-echo [*] Собираю...
-"%PY%" -m PyInstaller --noconfirm --onefile --windowed --name chess_stockfish chess_stockfish.py
+echo [*] Собираю (библиотека chess берётся из папки chess\ рядом)...
+python -m PyInstaller --noconfirm --onefile --windowed --name chess_stockfish --paths "." --collect-submodules chess chess_stockfish.py
 
 echo.
 echo [*] Готово. Забирай dist\chess_stockfish.exe
